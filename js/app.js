@@ -483,7 +483,7 @@ function tagMatchesHtml(ctx) {
   if (all && !items.length) {
     return S.data.tags.length
       ? '<p class="hint">Every tag you have is already on this piece.</p>'
-      : '<p class="hint">Each tag you make shows up here as a button, so you only type it once.</p>';
+      : '';
   }
   if (!items.length) return note;
   const label = all ? 'Your tags' : 'Matching tags';
@@ -495,9 +495,8 @@ function tagEntry(ctx) {
     <label for="tag-input">Add a tag</label>
     <input id="tag-input" type="text" data-input="tag" data-key="tag-input" value="${esc(S.tagTyped[ctx] || '')}"
       autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="40"
-      aria-describedby="tag-help">
+>
     <button type="button" class="btn tag-add" id="tag-add" data-act="add-typed-tag" data-key="tag-add">${esc(addTagLabel(ctx))}</button>
-    <p class="hint" id="tag-help">Tap one of your tags below, or type a new one and tap Add tag.</p>
     <div id="tag-matches">${tagMatchesHtml(ctx)}</div>
   </div>`;
 }
@@ -508,12 +507,19 @@ function addTagLabel(ctx) {
   return name ? `Add tag ${name}` : 'Add tag';
 }
 
+/** "Rename gold", or "Merge gold into Gold" when the new name is another tag's. */
+function renameTagLabel(t, typed) {
+  const k = U.tagKey(typed);
+  const other = k && S.data.tags.find((x) => x.id !== t.id && x.name.toLowerCase() === k);
+  return other ? `Merge ${t.name} into ${other.name}` : `Rename ${t.name}`;
+}
+
 /* ============================ owner and shared views ============================ */
 
 function collectionResults() {
   const owner = isOwner();
   if (!S.data.pieces.length) {
-    return `<p class="empty">${owner ? 'No pieces yet. Use Add piece to start your collection.' : `${esc(ownerName())} hasn't added any pieces yet.`}</p>`;
+    return `<p class="empty">${owner ? 'No pieces yet.' : `${esc(ownerName())} hasn't added any pieces yet.`}</p>`;
   }
   const list = filteredPieces(S.query);
   if (!list.length) return `<p class="empty">No pieces match ${esc(U.cleanName(S.query))}.</p>`;
@@ -565,7 +571,6 @@ function viewAddPiece(wishId = null) {
     ? `<ul class="tags" aria-labelledby="chosen-label">${d.tags.map((t) => `<li><span class="tag-name">${esc(t)}</span><button type="button" class="link-btn" data-act="draft-untag" data-draft="${dk}" data-name="${esc(t)}" data-key="dut-${esc(U.tagKey(t))}" aria-label="Remove tag ${esc(t)}">Remove</button></li>`).join('')}</ul>`
     : '<p class="empty">No tags yet.</p>';
   return page(w ? `Add ${w.name} to your collection` : 'Add a piece', `
-    ${w ? '<p>The store link and description come along. Add its tags yourself.</p>' : ''}
     <form class="stack" data-form="add-piece" data-draft="${dk}" data-wish="${wishId || ''}" novalidate>
       ${field({ id: 'name', label: 'Name', name: 'name', value: d.name, attrs: `data-input="draft" data-draft="${dk}" data-field="name" data-key="name" maxlength="120" autocomplete="off" enterkeyhint="next"` })}
       ${tagEntry(ctx)}
@@ -604,7 +609,7 @@ function viewSets() {
     <button type="button" class="btn primary" data-act="go" data-to="new-set" data-key="new-set">New set</button>
     ${sets.length
     ? `<ul class="list">${sets.map((s) => `<li><a class="row" href="#set/${s.id}" data-key="s-${s.id}"><span class="row-name">${esc(s.name)}</span><span class="row-sub"><span class="sr">, </span>${plural(setPieceCount(s.id), 'piece')}</span></a></li>`).join('')}</ul>`
-    : '<p class="empty">No sets yet. A set is a group of pieces you plan to wear together.</p>'}`, { backBtn: false });
+    : '<p class="empty">No sets yet.</p>'}`, { backBtn: false });
 }
 
 function viewNewSet(pieceId = null) {
@@ -612,7 +617,7 @@ function viewNewSet(pieceId = null) {
   return page('New set', `
     ${p ? `<p>${esc(p.name)} goes in the new set.</p>` : ''}
     <form class="stack" data-form="new-set" data-piece="${p ? p.id : ''}" novalidate>
-      ${field({ id: 'set-name', label: 'Set name', name: 'name', hint: 'For example, Friday dinner.', attrs: 'maxlength="80" autocomplete="off" data-key="set-name"' })}
+      ${field({ id: 'set-name', label: 'Set name', name: 'name', attrs: 'maxlength="80" autocomplete="off" data-key="set-name"' })}
       <button type="submit" class="btn primary" data-key="save">Make set</button>
     </form>`);
 }
@@ -696,7 +701,6 @@ function viewSetAdd(setId) {
   const s = IX.setById.get(setId);
   if (!s) return gone('That set');
   return page(`Add to ${s.name}`, `
-    <p>Tap pieces to add them one at a time. ${IX.piercings.length ? 'Earrings for your piercings go in the slots on the set page.' : ''}</p>
     <button type="button" class="btn" data-act="back" data-key="done">Done adding</button>
     ${searchBox('pq', 'pick', S.pickQuery, 'Search your collection')}
     <div id="pick-results">${setAddResults(setId)}</div>`);
@@ -736,8 +740,8 @@ function viewWishForm(id = null) {
   return page(w ? `Edit ${w.name}` : 'Add to wish list', `
     <form class="stack" data-form="wish" data-id="${id || ''}" data-draft="${dk}" novalidate>
       ${field({ id: 'wf-name', label: 'Name', name: 'name', value: d.name, attrs: attrs('name', 'maxlength="120" autocomplete="off"') })}
-      ${field({ id: 'wf-link', label: 'Link, optional', name: 'link', type: 'url', value: d.link, hint: 'A store page, if you have one.', attrs: attrs('link', 'inputmode="url" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="2000"') })}
-      ${field({ id: 'wf-desc', label: 'Description, optional', name: 'description', value: d.description, area: true, hint: 'Leave it empty and the app tries to read it from the store page.', attrs: attrs('description', 'maxlength="2000"') })}
+      ${field({ id: 'wf-link', label: 'Link, optional', name: 'link', type: 'url', value: d.link, attrs: attrs('link', 'inputmode="url" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="2000"') })}
+      ${field({ id: 'wf-desc', label: 'Description, optional', name: 'description', value: d.description, area: true, attrs: attrs('description', 'maxlength="2000"') })}
       <button type="submit" class="btn primary" data-key="save">${w ? 'Save changes' : 'Save to wish list'}</button>
     </form>`);
 }
@@ -765,14 +769,14 @@ function viewSuggestions() {
         <button type="button" class="btn primary" data-act="accept" data-id="${s.id}" data-key="acc-${s.id}">Add ${esc(s.name)} to wish list</button>
         <button type="button" class="btn" data-act="dismiss" data-id="${s.id}" data-key="dis-${s.id}">Dismiss ${esc(s.name)}</button>
       </div>
-    </article>`).join('') : `<p class="empty">No new suggestions. When ${esc(who)} sends one, it shows up here.</p>`, { backBtn: false });
+    </article>`).join('') : '<p class="empty">No new suggestions.</p>', { backBtn: false });
 }
 
 function viewTags() {
   const tags = tagsWithCounts().sort(U.byName);
   return page('Tags', tags.length
-    ? `<p>Open a tag to rename it or delete it.</p><ul class="list">${tags.map((t) => `<li><a class="row" href="#tag/${t.id}" data-key="t-${t.id}"><span class="row-name">${esc(t.name)}</span><span class="row-sub"><span class="sr">, </span>on ${plural(t.count, 'piece')}</span></a></li>`).join('')}</ul>`
-    : '<p class="empty">No tags yet. They show up here once you add them to pieces.</p>');
+    ? `<ul class="list">${tags.map((t) => `<li><a class="row" href="#tag/${t.id}" data-key="t-${t.id}"><span class="row-name">${esc(t.name)}</span><span class="row-sub"><span class="sr">, </span>on ${plural(t.count, 'piece')}</span></a></li>`).join('')}</ul>`
+    : '<p class="empty">No tags yet.</p>');
 }
 
 function viewTag(id) {
@@ -782,8 +786,8 @@ function viewTag(id) {
   return page(t.name, `
     <p>On ${plural(n, 'piece')}.</p>
     <form class="stack" data-form="rename-tag" data-id="${id}" novalidate>
-      ${field({ id: 'tag-name', label: `New name for ${t.name}`, name: 'name', value: t.name, hint: 'If you choose a name you already use, the two tags become one.', attrs: 'maxlength="40" autocomplete="off" autocapitalize="none" data-key="tag-name"' })}
-      <button type="submit" class="btn primary" data-key="save">Rename ${esc(t.name)}</button>
+      ${field({ id: 'tag-name', label: `New name for ${t.name}`, name: 'name', value: t.name, attrs: `maxlength="40" autocomplete="off" autocapitalize="none" data-input="tag-rename" data-id="${id}" data-key="tag-name"` })}
+      <button type="submit" class="btn primary" id="tag-rename-save" data-key="save">${esc(renameTagLabel(t, t.name))}</button>
     </form>
     <h2>Delete</h2>
     <button type="button" class="btn danger" data-act="delete-tag" data-id="${id}" data-key="delete">Delete ${esc(t.name)} from every piece</button>`);
@@ -797,7 +801,6 @@ function viewPiercings() {
     ? `<ul class="list">${IX.piercings.map((x) => `<li class="with-action"><span class="row row-static">${esc(x.label)}</span><button type="button" class="link-btn" data-act="delete-piercing" data-id="${x.id}" data-key="rmp-${x.id}" aria-label="Remove ${esc(x.label)}">Remove</button></li>`).join('')}</ul>`
     : '<p class="empty">No piercings set up.</p>';
   return page('Piercings', `
-    <p>Piercings add slots to your sets, one piece per slot. If you leave this empty, sets work without slots.</p>
     ${list}
     <h2>Add a piercing</h2>
     <form class="stack" data-form="add-piercing" novalidate>
@@ -810,7 +813,7 @@ function viewPiercings() {
         ${U.PLACES.map((pl) => radio('place', pl, pl, f.place === pl)).join('')}
         ${radio('place', 'typed', 'Something else', f.place === 'typed')}
       </fieldset>
-      ${field({ id: 'place-other', label: 'Name it, for something else or not an ear', name: 'other', value: f.other, hint: 'For example, forward helix or nose.', attrs: 'maxlength="40" autocomplete="off" data-input="pform" data-field="other" data-key="place-other"' })}
+      ${field({ id: 'place-other', label: 'Name it, for something else or not an ear', name: 'other', value: f.other, attrs: 'maxlength="40" autocomplete="off" data-input="pform" data-field="other" data-key="place-other"' })}
       <button type="submit" class="btn primary" data-key="add-piercing">Add piercing</button>
     </form>`);
 }
@@ -832,7 +835,7 @@ function notificationsHtml() {
 
 function passwordForm(form, label, button) {
   return `<form class="stack" data-form="${form}" novalidate>
-    ${field({ id: `${form}-pw`, label, name: 'pw', type: 'password', hint: 'At least 8 characters.', attrs: `autocomplete="new-password" minlength="8" maxlength="72" data-key="${form}-pw"` })}
+    ${field({ id: `${form}-pw`, label, name: 'pw', type: 'password', attrs: `autocomplete="new-password" minlength="8" maxlength="72" data-key="${form}-pw"` })}
     <button type="submit" class="btn" data-key="${form}-save">${esc(button)}</button>
   </form>`;
 }
@@ -1038,7 +1041,7 @@ function addTypedTag(ctx) {
   if (close.length) { say(closeTagsMsg(name, close)); return undefined; }
   return pickTag(ctx, name);
 }
-const closeTagsMsg = (name, close) => `No tag named ${name} yet. Close tags below: ${U.listText(close)}. Or tap Add new tag ${name}.`;
+const closeTagsMsg = (name, close) => `No tag named ${name} yet. Close tags: ${U.listText(close)}.`;
 
 const ACTIONS = {
   back: () => back(),
@@ -1478,8 +1481,7 @@ document.addEventListener('input', (e) => {
     debounce('tag', () => {
       const n = $('#tag-matches')?.querySelectorAll('.chip:not(.chip-new)').length || 0;
       if (!U.cleanName(el.value)) return;
-      if (n) say(`${plural(n, 'matching tag')} below`);
-      else if (U.cleanName(el.value).length <= 40) say('New tag. The next button adds it.');
+      if (n) say(plural(n, 'matching tag'));
     }, 900);
   } else if (kind === 'draft') {
     const d = S.drafts[el.dataset.draft];
@@ -1491,6 +1493,10 @@ document.addEventListener('input', (e) => {
       const box = $('#desc-preview');
       if (box) box.innerHTML = descPreview();
     }
+  } else if (kind === 'tag-rename') {
+    const t = IX.tagById.get(el.dataset.id);
+    const btn = $('#tag-rename-save');
+    if (t && btn) btn.textContent = renameTagLabel(t, el.value);
   } else if (kind === 'pform') {
     S.pform[el.dataset.field] = el.value;
   }
