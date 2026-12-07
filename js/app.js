@@ -268,8 +268,8 @@ function rememberFocus(key) {
   if (k) S.memory[currentPath()] = k;
 }
 
-function go(path, { replace = false } = {}) {
-  if (!replace) rememberFocus();
+function go(path, { replace = false, from } = {}) {
+  if (!replace) rememberFocus(from);
   if (currentPath() === path && location.hash) { render({ nav: true }); return; }
   if (replace) {
     S.replacing = true;
@@ -523,10 +523,11 @@ function collectionResults() {
 
 function viewCollection() {
   const owner = isOwner();
+  // Her pieces come first, straight after the heading; adding and searching follow.
   return page(owner ? 'Collection' : `${ownerName()}'s collection`, `
-    ${searchBox('q', 'search', S.query, owner ? 'Search your collection' : `Search ${ownerName()}'s collection`)}
-    ${owner ? '<a class="btn primary" href="#add-piece" data-key="add-piece">Add piece</a>' : ''}
-    <div id="results">${collectionResults()}</div>`, { backBtn: false });
+    <div id="results">${collectionResults()}</div>
+    ${owner ? '<button type="button" class="btn primary" data-act="go" data-to="add-piece" data-key="add-piece">Add piece</button>' : ''}
+    ${searchBox('q', 'search', S.query, owner ? 'Search your collection' : `Search ${ownerName()}'s collection`)}`, { backBtn: false });
 }
 
 function viewPiece(id) {
@@ -543,13 +544,13 @@ function viewPiece(id) {
     sets = `<h2>Sets</h2>${in_.length
       ? `<ul class="list">${in_.map(({ set, slots }) => `<li><a class="row" href="#set/${set.id}" data-key="ps-${set.id}"><span class="row-name">${esc(set.name)}</span>${slots.length ? `<span class="row-sub"><span class="sr">, </span>in ${esc(U.listText(slots))}</span>` : ''}</a></li>`).join('')}</ul>`
       : '<p class="empty">Not in any set yet.</p>'}
-      <a class="btn" href="#piece/${id}/sets" data-key="to-sets">Add ${esc(p.name)} to a set</a>`;
+      <button type="button" class="btn" data-act="go" data-to="piece/${id}/sets" data-key="to-sets">Add ${esc(p.name)} to a set</button>`;
   }
   const store = p.link || p.store_description
     ? `<h2>Store details</h2>${p.link ? `<p>${linkOut(p.link, `Store page for ${p.name}`)}</p>` : ''}${p.store_description ? `<p class="desc">${esc(p.store_description)}</p>` : ''}`
     : '';
   const change = owner ? `<h2>Change</h2><div class="actions">
-      <a class="btn" href="#piece/${id}/rename" data-key="rename">Rename ${esc(p.name)}</a>
+      <button type="button" class="btn" data-act="go" data-to="piece/${id}/rename" data-key="rename">Rename ${esc(p.name)}</button>
       <button type="button" class="btn danger" data-act="delete-piece" data-id="${id}" data-key="delete">Delete ${esc(p.name)}</button></div>` : '';
   return page(p.name, `<h2>Tags</h2>${tagList}${owner ? tagEntry(`p:${id}`) : ''}${sets}${store}${change}`);
 }
@@ -594,13 +595,13 @@ function viewPieceToSet(id) {
       return `<li><button type="button" class="row" data-act="piece-to-set" data-set="${s.id}" data-piece="${id}" data-key="pts-${s.id}"${has ? ` aria-disabled="true" data-why="${esc(p.name)} is already in ${esc(s.name)}."` : ''}><span class="row-name">${esc(s.name)}</span>${has ? '<span class="row-sub"><span class="sr">, </span>already has it</span>' : ''}</button></li>`;
     }).join('')}</ul>`
     : '<p class="empty">You have no sets yet.</p>';
-  return page(`Add ${p.name} to a set`, `${list}<a class="btn" href="#new-set/${id}" data-key="new-set">Make a new set with ${esc(p.name)}</a>`);
+  return page(`Add ${p.name} to a set`, `${list}<button type="button" class="btn" data-act="go" data-to="new-set/${id}" data-key="new-set">Make a new set with ${esc(p.name)}</button>`);
 }
 
 function viewSets() {
   const sets = [...S.data.sets].sort(U.byName);
   return page('Sets', `
-    <a class="btn primary" href="#new-set" data-key="new-set">New set</a>
+    <button type="button" class="btn primary" data-act="go" data-to="new-set" data-key="new-set">New set</button>
     ${sets.length
     ? `<ul class="list">${sets.map((s) => `<li><a class="row" href="#set/${s.id}" data-key="s-${s.id}"><span class="row-name">${esc(s.name)}</span><span class="row-sub"><span class="sr">, </span>${plural(setPieceCount(s.id), 'piece')}</span></a></li>`).join('')}</ul>`
     : '<p class="empty">No sets yet. A set is a group of pieces you plan to wear together.</p>'}`, { backBtn: false });
@@ -638,10 +639,10 @@ function viewSet(id) {
     ${slots}
     <h2>${hasSlots ? 'Other pieces' : 'Pieces'}</h2>
     ${othersHtml}
-    <a class="btn" href="#set/${id}/add" data-key="add-to-set">Add a piece to ${esc(s.name)}</a>
+    <button type="button" class="btn" data-act="go" data-to="set/${id}/add" data-key="add-to-set">Add a piece to ${esc(s.name)}</button>
     <h2>Change</h2>
     <div class="actions">
-      <a class="btn" href="#set/${id}/rename" data-key="rename">Rename ${esc(s.name)}</a>
+      <button type="button" class="btn" data-act="go" data-to="set/${id}/rename" data-key="rename">Rename ${esc(s.name)}</button>
       <button type="button" class="btn danger" data-act="delete-set" data-id="${id}" data-key="delete">Delete ${esc(s.name)}</button>
     </div>`);
 }
@@ -705,7 +706,7 @@ function viewWish() {
   const owner = isOwner();
   const list = [...S.data.wish].sort(U.byName);
   return page(owner ? 'Wish list' : `${ownerName()}'s wish list`, `
-    ${owner ? '<a class="btn primary" href="#add-wish" data-key="add-wish">Add to wish list</a>' : ''}
+    ${owner ? '<button type="button" class="btn primary" data-act="go" data-to="add-wish" data-key="add-wish">Add to wish list</button>' : ''}
     ${list.length
     ? `<ul class="list">${list.map((w) => `<li><a class="row" href="#wish/${w.id}" data-key="w-${w.id}"><span class="row-name">${esc(w.name)}</span>${w.from_suggestion ? `<span class="row-sub"><span class="sr">. </span>Suggested by ${esc(helperName())}</span>` : ''}</a></li>`).join('')}</ul>`
     : `<p class="empty">${owner ? 'Nothing on your wish list yet.' : `Nothing on ${esc(ownerName())}'s wish list yet.`}</p>`}`, { backBtn: false });
@@ -721,8 +722,8 @@ function viewWishItem(id) {
     ${w.description ? `<h2>Store description</h2><p class="desc">${esc(w.description)}</p>` : ''}
     ${S.reading.has(id) ? '<p class="hint">Looking for the store description.</p>' : ''}
     ${owner ? `<h2>Change</h2><div class="actions">
-      <a class="btn primary" href="#buy/${id}" data-key="buy">I bought ${esc(w.name)}</a>
-      <a class="btn" href="#wish/${id}/edit" data-key="edit">Edit ${esc(w.name)}</a>
+      <button type="button" class="btn primary" data-act="go" data-to="buy/${id}" data-key="buy">I bought ${esc(w.name)}</button>
+      <button type="button" class="btn" data-act="go" data-to="wish/${id}/edit" data-key="edit">Edit ${esc(w.name)}</button>
       <button type="button" class="btn danger" data-act="delete-wish" data-id="${id}" data-key="delete">Delete ${esc(w.name)}</button></div>` : ''}`);
 }
 
@@ -883,7 +884,7 @@ const STATUS = { new: 'Waiting', added: 'Added to the wish list', dismissed: 'Di
 function viewSent() {
   const list = [...S.data.suggestions].sort((a, b) => b.created_at.localeCompare(a.created_at));
   return page('Sent', `
-    <a class="btn primary" href="#suggest" data-key="suggest">Suggest something</a>
+    <button type="button" class="btn primary" data-act="go" data-to="suggest" data-key="suggest">Suggest something</button>
     ${list.length
     ? `<ul class="list">${list.map((s) => `<li class="sent"><p class="row-name">${esc(s.name)}</p>
         <p class="row-sub"><span class="status status-${s.status}">${STATUS[s.status]}</span>. Sent ${fmtWhen(s.created_at)}.</p>
@@ -1041,6 +1042,8 @@ const closeTagsMsg = (name, close) => `No tag named ${name} yet. Close tags belo
 
 const ACTIONS = {
   back: () => back(),
+  // A button that opens another page (Add piece, New set, Edit...).
+  go: (el) => go(el.dataset.to, { from: el.dataset.key }),
   async retry() { if (S.me) { await refresh(); render({ nav: true }); } else { await boot(); } },
   'pick-tag'(el) {
     const ctx = el.closest('.tag-entry').dataset.ctx;
