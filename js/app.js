@@ -474,7 +474,7 @@ function tagMatchesHtml(ctx) {
   const inDraft = kind === 'd' && clean && S.drafts[id]?.tags.some((t) => U.tagKey(t) === U.tagKey(clean));
   if (clean && exact && exclude.has(exact.id)) note = `<p class="hint">${esc(exact.name)} is already on this piece.</p>`;
   else if (inDraft) note = `<p class="hint">${esc(clean)} is already on this piece.</p>`;
-  else if (clean && !exact && clean.length <= 40) {
+  else if (clean && !exact && clean.length <= 40 && items.length) {
     items.push(`<li><button type="button" class="chip chip-new" data-act="pick-tag" data-name="${esc(clean)}" data-key="tm-new">Add new tag ${esc(clean)}</button></li>`);
   }
   if (!items.length) return note;
@@ -488,9 +488,16 @@ function tagEntry(ctx) {
     <input id="tag-input" type="text" data-input="tag" data-key="tag-input" value="${esc(S.tagTyped[ctx] || '')}"
       autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="40"
       aria-describedby="tag-help">
-    <p class="hint" id="tag-help">Tags you already use appear below as buttons. Tap one to add it.</p>
+    <button type="button" class="btn tag-add" id="tag-add" data-act="add-typed-tag" data-key="tag-add">${esc(addTagLabel(ctx))}</button>
+    <p class="hint" id="tag-help">Type a tag, then tap Add tag. Tags you already use appear below as buttons.</p>
     <div id="tag-matches">${tagMatchesHtml(ctx)}</div>
   </div>`;
+}
+
+/** The Add tag button names what it adds: "Add tag gold". */
+function addTagLabel(ctx) {
+  const name = typedTag(ctx);
+  return name ? `Add tag ${name}` : 'Add tag';
 }
 
 /* ============================ owner and shared views ============================ */
@@ -1009,12 +1016,25 @@ function closeTagsFor(ctx, name) {
   const exclude = new Set(tagEntryExclude(ctx));
   return U.tagMatches(name, tagsWithCounts(), exclude).matches.map((t) => t.name);
 }
+/**
+ * Enter or the Add tag button: add what's typed, unless close tags need a choice.
+ * Call it inside run(), which ignores a second run() started from within.
+ */
+function addTypedTag(ctx) {
+  clearTimeout(timers.tag);
+  const name = typedTag(ctx);
+  if (!name) { alertMsg('Type a tag first.'); $('#tag-input')?.focus(); return undefined; }
+  const close = closeTagsFor(ctx, name);
+  if (close.length) { say(closeTagsMsg(name, close)); return undefined; }
+  return pickTag(ctx, name);
+}
 const closeTagsMsg = (name, close) => `No tag named ${name} yet. Close tags below: ${U.listText(close)}. Or tap Add new tag ${name}.`;
 
 const ACTIONS = {
   back: () => back(),
   async retry() { if (S.me) { await refresh(); render({ nav: true }); } else { await boot(); } },
   'pick-tag': (el) => pickTag(el.closest('.tag-entry').dataset.ctx, el.dataset.name),
+  'add-typed-tag': (el) => addTypedTag(el.closest('.tag-entry').dataset.ctx),
   async untag(el) {
     const t = IX.tagById.get(el.dataset.tag);
     const tags = tagsOf(el.dataset.piece);
@@ -1429,13 +1449,14 @@ document.addEventListener('input', (e) => {
     const ctx = el.closest('.tag-entry').dataset.ctx;
     S.tagTyped[ctx] = el.value;
     $('#tag-matches').innerHTML = tagMatchesHtml(ctx);
+    const addBtn = $('#tag-add');
+    if (addBtn) addBtn.textContent = addTagLabel(ctx);
     S.lastHtml = view(currentPath());
     debounce('tag', () => {
       const n = $('#tag-matches')?.querySelectorAll('.chip:not(.chip-new)').length || 0;
-      const fresh = $('#tag-matches .chip-new');
       if (!U.cleanName(el.value)) return;
       if (n) say(`${plural(n, 'matching tag')} below`);
-      else if (fresh) say('No matching tags. Add new tag is below.');
+      else if (U.cleanName(el.value).length <= 40) say('New tag. The next button adds it.');
     }, 900);
   } else if (kind === 'draft') {
     const d = S.drafts[el.dataset.draft];
@@ -1463,12 +1484,8 @@ document.addEventListener('keydown', (e) => {
   if (el.id === 'tag-input') {
     e.preventDefault();
     const ctx = el.closest('.tag-entry').dataset.ctx;
-    const name = typedTag(ctx);
-    clearTimeout(timers.tag);
-    if (!name) return;
-    const close = closeTagsFor(ctx, name);
-    if (!close.length) run(() => pickTag(ctx, name));
-    else say(closeTagsMsg(name, close));
+    if (!typedTag(ctx)) { clearTimeout(timers.tag); return; }
+    run(() => addTypedTag(ctx));
   } else if (el.id === 'name' && el.closest('[data-form="add-piece"]')) {
     e.preventDefault();
     $('#tag-input')?.focus();

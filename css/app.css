@@ -317,6 +317,9 @@ a.row:hover, button.row:hover { background: color-mix(in srgb, var(--accent) 7%,
 
 .chip-new { border-style: dashed; }
 
+/* Right under the tag box, full width on every screen. */
+.tag-entry .tag-add { width: 100%; margin: 0.5rem 0 0.25rem; }
+
 .tag-entry {
   margin: 0.75rem 0;
   padding: 0.75rem 1rem 0.5rem;
