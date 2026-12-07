@@ -41,7 +41,8 @@ export function tagMatches(typed, tags, exclude = new Set(), limit = 8) {
   const q = tagKey(typed);
   const pool = tags.filter((t) => !exclude.has(t.id));
   const byUse = (a, b) => (b.count || 0) - (a.count || 0) || byName(a, b);
-  if (!q) return { matches: [...pool].sort(byUse).slice(0, 6), exact: null, popular: true };
+  // Nothing typed: every tag she has, A to Z, so any of them is one tap away.
+  if (!q) return { matches: [...pool].sort(byName), exact: null, all: true };
   const exact = tags.find((t) => t.name.toLowerCase() === q) || null;
   const scored = [];
   for (const t of pool) {
@@ -54,7 +55,7 @@ export function tagMatches(typed, tags, exclude = new Set(), limit = 8) {
     if (s >= 0) scored.push({ t, s });
   }
   scored.sort((a, b) => a.s - b.s || byUse(a.t, b.t));
-  return { matches: scored.slice(0, limit).map((x) => x.t), exact, popular: false };
+  return { matches: scored.slice(0, limit).map((x) => x.t), exact, all: false };
 }
 
 /* ---------- piercings ---------- */

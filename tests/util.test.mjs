@@ -32,7 +32,7 @@ test('search needs every word in the name or a tag', () => {
   assert.ok(matchesSearch([], 'anything', []));
 });
 
-test('tag matching offers close variants both ways, and popular tags when empty', () => {
+test('tag matching offers close variants both ways, and every tag A to Z when empty', () => {
   const tags = [
     { id: 1, name: 'gold', count: 6 },
     { id: 2, name: 'studs', count: 3 },
@@ -49,8 +49,9 @@ test('tag matching offers close variants both ways, and popular tags when empty'
   r = tagMatches('stud', tags);
   assert.deepEqual(r.matches.map((t) => t.id), [2]);
   r = tagMatches('', tags);
-  assert.ok(r.popular);
-  assert.deepEqual(r.matches.map((t) => t.id), [5, 1, 4, 2, 3]);
+  assert.ok(r.all);
+  assert.deepEqual(r.matches.map((t) => t.id), [5, 1, 3, 4, 2]);
+  assert.deepEqual(tagMatches('', tags, new Set([1, 5])).matches.map((t) => t.id), [3, 4, 2]);
   r = tagMatches('gold', tags, new Set([1]));
   assert.equal(r.exact.id, 1, 'exact is found even when already on the piece');
   assert.deepEqual(r.matches.map((t) => t.id), [3]);

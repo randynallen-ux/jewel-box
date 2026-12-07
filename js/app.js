@@ -466,9 +466,12 @@ function tagEntryExclude(ctx) {
 function tagMatchesHtml(ctx) {
   const typed = S.tagTyped[ctx] || '';
   const exclude = new Set(tagEntryExclude(ctx));
-  const { matches, exact, popular } = U.tagMatches(typed, tagsWithCounts(), exclude);
+  const { matches, exact, all } = U.tagMatches(typed, tagsWithCounts(), exclude);
   const clean = U.cleanName(typed);
-  const items = matches.map((t) => `<li><button type="button" class="chip" data-act="pick-tag" data-name="${esc(t.name)}" data-key="tm-${t.id}">${esc(t.name)}, on ${plural(t.count, 'piece')}</button></li>`);
+  // The full list is names only, so VoiceOver gets through it fast; a search
+  // adds counts, which tell "stud" (1 piece) from "studs" (6).
+  const chipText = (t) => (all ? esc(t.name) : `${esc(t.name)}, on ${plural(t.count, 'piece')}`);
+  const items = matches.map((t) => `<li><button type="button" class="chip" data-act="pick-tag" data-name="${esc(t.name)}" data-key="tm-${t.id}">${chipText(t)}</button></li>`);
   let note = '';
   const [kind, id] = ctx.split(':');
   const inDraft = kind === 'd' && clean && S.drafts[id]?.tags.some((t) => U.tagKey(t) === U.tagKey(clean));
@@ -477,8 +480,13 @@ function tagMatchesHtml(ctx) {
   else if (clean && !exact && clean.length <= 40 && items.length) {
     items.push(`<li><button type="button" class="chip chip-new" data-act="pick-tag" data-name="${esc(clean)}" data-key="tm-new">Add new tag ${esc(clean)}</button></li>`);
   }
+  if (all && !items.length) {
+    return S.data.tags.length
+      ? '<p class="hint">Every tag you have is already on this piece.</p>'
+      : '<p class="hint">Each tag you make shows up here as a button, so you only type it once.</p>';
+  }
   if (!items.length) return note;
-  const label = popular ? 'Most used tags' : 'Matching tags';
+  const label = all ? 'Your tags' : 'Matching tags';
   return `<p class="hint" id="tm-label">${label}</p><ul class="chips" aria-labelledby="tm-label">${items.join('')}</ul>${note}`;
 }
 
@@ -489,7 +497,7 @@ function tagEntry(ctx) {
       autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="40"
       aria-describedby="tag-help">
     <button type="button" class="btn tag-add" id="tag-add" data-act="add-typed-tag" data-key="tag-add">${esc(addTagLabel(ctx))}</button>
-    <p class="hint" id="tag-help">Type a tag, then tap Add tag. Tags you already use appear below as buttons.</p>
+    <p class="hint" id="tag-help">Tap one of your tags below, or type a new one and tap Add tag.</p>
     <div id="tag-matches">${tagMatchesHtml(ctx)}</div>
   </div>`;
 }
@@ -974,7 +982,8 @@ async function reloadAndDraw(focus) {
 
 /* ============================ actions ============================ */
 
-async function pickTag(ctx, name) {
+/** focus: the data-key to land on afterwards; the tag box unless she's working down the list. */
+async function pickTag(ctx, name, focus = 'tag-input') {
   clearTimeout(timers.tag);
   const [kind, id] = ctx.split(':');
   const clean = U.cleanName(name);
@@ -989,12 +998,12 @@ async function pickTag(ctx, name) {
   if (kind === 'p') {
     await db.addTag(id, label);
     S.tagTyped[ctx] = '';
-    await reloadAndDraw('tag-input');
+    await reloadAndDraw(focus);
   } else {
     const d = S.drafts[id];
     if (!d.tags.some((t) => U.tagKey(t) === U.tagKey(label))) d.tags.push(label);
     S.tagTyped[ctx] = '';
-    render({ focus: 'tag-input' });
+    render({ focus });
   }
   say(`Added tag ${label}`);
 }
@@ -1033,7 +1042,18 @@ const closeTagsMsg = (name, close) => `No tag named ${name} yet. Close tags belo
 const ACTIONS = {
   back: () => back(),
   async retry() { if (S.me) { await refresh(); render({ nav: true }); } else { await boot(); } },
-  'pick-tag': (el) => pickTag(el.closest('.tag-entry').dataset.ctx, el.dataset.name),
+  'pick-tag'(el) {
+    const ctx = el.closest('.tag-entry').dataset.ctx;
+    // Tapping down the full list: land on the next tag, so several go on in a row.
+    let focus = 'tag-input';
+    if (!U.cleanName(S.tagTyped[ctx] || '')) {
+      const chips = [...el.closest('.chips').querySelectorAll('button')];
+      const i = chips.indexOf(el);
+      const next = chips[i + 1] || chips[i - 1];
+      if (next) focus = next.dataset.key;
+    }
+    return pickTag(ctx, el.dataset.name, focus);
+  },
   'add-typed-tag': (el) => addTypedTag(el.closest('.tag-entry').dataset.ctx),
   async untag(el) {
     const t = IX.tagById.get(el.dataset.tag);
