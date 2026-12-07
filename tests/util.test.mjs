@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  esc, cleanName, listText, searchWords, matchesSearch, tagMatches, piercingLabels, shareToDraft, firstUrl, plural,
+  esc, cleanName, listText, searchWords, matchesSearch, tagMatches, piercingLabels, shareToDraft, nameFromTitle, firstUrl, plural,
 } from '../js/util.js';
 
 test('esc covers HTML specials', () => {
@@ -85,7 +85,25 @@ test('shares from Android become a name and a link', () => {
     shareToDraft({ title: 'Ring', text: '', url: 'https://b.example.com/r' }),
     { name: 'Ring', link: 'https://b.example.com/r' },
   );
+  assert.deepEqual(
+    shareToDraft({
+      title: 'Forever & Always Infinity Charm | Pendant | Gold plated | Pandora US',
+      url: 'https://us.pandora.net/en/charms/forever-always-infinity-charm/763243C00.html',
+    }),
+    {
+      name: 'Forever & Always Infinity Charm, Pendant, Gold plated',
+      link: 'https://us.pandora.net/en/charms/forever-always-infinity-charm/763243C00.html',
+    },
+  );
   const long = shareToDraft({ title: 'word '.repeat(40), url: '' });
   assert.ok(long.name.length <= 120 && long.name.endsWith('...'));
   assert.equal(firstUrl('see (https://x.example.com/a).'), 'https://x.example.com/a');
+});
+
+test('store titles lose the shop name and read without bars', () => {
+  assert.equal(nameFromTitle('Pearl Bracelet | Shop'), 'Pearl Bracelet');
+  assert.equal(nameFromTitle('Yellow Sunflower Gold Charm'), 'Yellow Sunflower Gold Charm');
+  assert.equal(nameFromTitle('Hoops|Silver | Shop'), 'Hoops, Silver');
+  assert.equal(nameFromTitle(' | Gold | '), 'Gold');
+  assert.equal(nameFromTitle(null), '');
 });

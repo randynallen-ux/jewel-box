@@ -99,14 +99,25 @@ export function firstUrl(text) {
  * Turns what the Android share menu sends into a suggestion draft. Many apps
  * put the link inside the text and leave url empty.
  */
-export function shareToDraft({ title, text, url } = {}) {
-  const link = (url && /^https?:\/\//i.test(url) ? url : '') || firstUrl(text) || firstUrl(title);
-  let name = cleanName(String(title || '').replace(/https?:\/\/\S+/gi, ''));
-  if (!name) name = cleanName(String(text || '').replace(/https?:\/\/\S+/gi, ''));
-  // Shop titles end in the shop's name: "Pearl Bracelet | Shop".
+/**
+ * A store page title as a piece's name. Shop titles end in the shop's name
+ * ("Pearl Bracelet | Shop"), which goes. Any other bars become commas, because
+ * VoiceOver reads a bar out loud: "Charm | Pendant | Gold plated | Pandora US"
+ * becomes "Charm, Pendant, Gold plated".
+ */
+export function nameFromTitle(raw) {
+  let name = cleanName(raw);
   const bare = name.replace(/\s+\|\s+[^|]{1,40}$/, '');
   if (bare) name = bare;
+  name = name.split('|').map((part) => part.trim()).filter(Boolean).join(', ');
   if (name.length > 120) name = `${name.slice(0, 117).replace(/\s+\S*$/, '')}...`;
+  return name;
+}
+
+export function shareToDraft({ title, text, url } = {}) {
+  const link = (url && /^https?:\/\//i.test(url) ? url : '') || firstUrl(text) || firstUrl(title);
+  let name = nameFromTitle(String(title || '').replace(/https?:\/\/\S+/gi, ''));
+  if (!name) name = nameFromTitle(String(text || '').replace(/https?:\/\/\S+/gi, ''));
   return { name, link };
 }
 

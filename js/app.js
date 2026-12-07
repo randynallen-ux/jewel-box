@@ -880,7 +880,9 @@ function descPreview() {
   const d = S.drafts.suggest;
   if (S.readingDraft) return '<p class="hint">Reading the store page.</p>';
   if (d?.description) return `<p class="label">Store description found</p><p class="desc">${esc(d.description)}</p>`;
-  if (S.readDone && d?.link) return "<p class=\"hint\">No store description found. The name and link are enough.</p>";
+  if (S.readDone && d?.link) {
+    return `<p class="hint">No description came from this store's page, so ${esc(ownerName())} will only hear the name. Describe the piece in your note so she knows what it looks like.</p>`;
+  }
   return '';
 }
 
@@ -1212,10 +1214,11 @@ function readDraftLink() {
   const p = db.readLink(link).then((r) => {
     if (S.readingDraft !== p) return;
     if (r.description) d.description = r.description;
-    if (!U.cleanName(d.name) && r.title) {
-      d.name = r.title;
+    const found = U.nameFromTitle(r.title);
+    if (!U.cleanName(d.name) && found) {
+      d.name = found;
       const input = $('#sg-name');
-      if (input && !input.value) input.value = r.title;
+      if (input && !input.value) input.value = found;
     }
   }).finally(() => {
     if (S.readingDraft === p) { S.readingDraft = null; S.readDone = true; }
