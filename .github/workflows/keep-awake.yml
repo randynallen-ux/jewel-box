@@ -1,0 +1,39 @@
+# Free Supabase projects pause after a week with no traffic. This asks the
+# database a harmless question twice a week so the app is always ready.
+# If a run fails, GitHub emails Randy: the project may be paused, and
+# Supabase's dashboard has a Restore button.
+name: Keep awake
+
+on:
+  schedule:
+    - cron: "17 14 * * 1,4"   # Mondays and Thursdays, morning in the US
+  workflow_dispatch:
+
+permissions:
+  actions: write   # to re-enable this schedule (see the last step)
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping the database
+        run: |
+          for i in 1 2 3; do
+            code=$(curl -s -o out.txt -w '%{http_code}' -X POST \
+              "https://xzvaaosqyejilkjlgztm.supabase.co/rest/v1/rpc/ping" \
+              -H "apikey: sb_publishable__0WbmN3GZPjcr64aY9l4OQ_k6p2Rr7x" \
+              -H "Content-Type: application/json" -d '{}')
+            echo "try $i: HTTP $code $(cat out.txt)"
+            [ "$code" = "200" ] && exit 0
+            sleep 20
+          done
+          echo "The database didn't answer. The project may be paused: restore it in the Supabase dashboard."
+          exit 1
+
+      # GitHub turns off schedules in public repos after 60 days without
+      # activity. Re-enabling this workflow through the API resets that clock,
+      # so the pings never stop on their own.
+      - name: Keep this schedule switched on
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/keep-awake.yml/enable"
