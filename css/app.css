@@ -270,63 +270,39 @@ a.row:hover, button.row:hover { background: color-mix(in srgb, var(--accent) 7%,
 .label, .label-inline { font-weight: 650; }
 .label { margin-top: 1rem; }
 
-/* ---------- tags ---------- */
+/* ---------- tags: one big checkbox row per tag ---------- */
 
-.tags {
+.checklist {
   list-style: none;
-  margin: 0.5rem 0;
+  margin: 0.5rem 0 1rem;
   padding: 0;
-  display: grid;
-  gap: 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow: hidden;
 }
 
-.tags li {
+.checklist li + li { border-top: 1px solid var(--line); }
+
+.check-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  padding: 0.3rem 0.3rem 0.3rem 0.9rem;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--surface);
-}
-
-.tag-name { font-weight: 600; }
-.tags .link-btn { border-radius: 999px; }
-
-.chips {
-  list-style: none;
-  margin: 0.4rem 0;
-  padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-}
-
-.chip {
-  min-height: 2.75rem;
-  padding: 0.35rem 0.9rem;
-  border-radius: 999px;
-  border: 1px solid var(--accent);
-  background: var(--surface);
-  color: var(--accent);
-  font: inherit;
+  gap: 0.9rem;
+  min-height: 3.25rem;
+  padding: 0.5rem 1rem;
   font-weight: 600;
   cursor: pointer;
 }
 
-.chip-new { border-style: dashed; }
-
-/* Right under the tag box, full width on every screen. */
-.tag-entry .tag-add { width: 100%; margin: 0.5rem 0 0.25rem; }
-
-.tag-entry {
-  margin: 0.75rem 0;
-  padding: 0.75rem 1rem 0.5rem;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
+.check-row input {
+  width: 1.6rem;
+  height: 1.6rem;
+  margin: 0;
+  flex: none;
+  accent-color: var(--accent);
 }
+
+.new-tag { margin-top: 0.5rem; }
 
 /* ---------- forms ---------- */
 

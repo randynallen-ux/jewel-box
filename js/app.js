@@ -23,7 +23,8 @@ const S = {
   replacing: false,
   query: '', // collection search
   pickQuery: '', // search inside pickers
-  tagTyped: {}, // tag field text, per piece or draft
+  newTag: {}, // New tag box text, per piece
+  justAdded: null, // piece just made with Add piece: its Tags page offers Add another piece
   drafts: {}, // unsaved forms
   pform: { side: 'left', place: 'Lobe', other: '' }, // add-a-piercing form
   reading: new Set(), // wish items whose store page is being read
@@ -221,6 +222,7 @@ function titleOf(path) {
     case 'piece':
       if (p[2] === 'rename') return `Rename ${piece()}`;
       if (p[2] === 'sets') return `Add ${piece()} to a set`;
+      if (p[2] === 'tags') return `Tags for ${piece()}`;
       return piece();
     case 'set':
       if (p[2] === 'rename') return `Rename ${set()}`;
@@ -322,6 +324,7 @@ function onRoute() {
   } else {
     S.cameBack = false;
   }
+  if (S.justAdded && h !== `piece/${S.justAdded}/tags`) S.justAdded = null;
   if (!S.cameBack) {
     if (PICKERS.test(h)) S.pickQuery = '';
     if (EDIT_FORMS.test(h)) delete S.drafts[`wish-${parts(h)[1]}`];
@@ -366,6 +369,7 @@ function view(path) {
     case 'piece':
       if (p[2] === 'rename') return ownerOnly(() => viewRename('piece', p[1]));
       if (p[2] === 'sets') return ownerOnly(() => viewPieceToSet(p[1]));
+      if (p[2] === 'tags') return ownerOnly(() => viewPieceTags(p[1]));
       return viewPiece(p[1]);
     case 'add-piece': return ownerOnly(() => viewAddPiece());
     case 'buy': return ownerOnly(() => viewAddPiece(p[1]));
@@ -451,60 +455,36 @@ function field({ id, label, name, value = '', type = 'text', hint = '', attrs = 
   return `<div class="field"><label for="${id}">${esc(label)}</label>${control}${hint ? `<p class="hint" id="${id}-hint">${esc(hint)}</p>` : ''}</div>`;
 }
 
-/* ---------- tag field: existing tags offered as buttons ---------- */
+/* ---------- a piece's tags: one checkbox per tag ---------- */
 
-function draftTagIds(d) {
-  const keys = new Set(d.tags.map(U.tagKey));
-  return S.data.tags.filter((t) => keys.has(t.name.toLowerCase())).map((t) => t.id);
+/** "Add new tag stud, close to studs": the button says what it will do. */
+function newTagLabel(pieceId, typed) {
+  const name = U.cleanName(typed);
+  if (!name) return 'Add new tag';
+  const exact = S.data.tags.find((t) => t.name.toLowerCase() === name.toLowerCase());
+  if (exact) return `Add tag ${exact.name}`;
+  const close = U.tagMatches(name, tagsWithCounts()).matches.slice(0, 3).map((t) => t.name);
+  return close.length ? `Add new tag ${name}, close to ${U.listText(close)}` : `Add new tag ${name}`;
 }
 
-function tagEntryExclude(ctx) {
-  const [kind, id] = ctx.split(':');
-  return kind === 'p' ? (IX.tagIdsOf.get(id) || []) : draftTagIds(S.drafts[id]);
-}
-
-function tagMatchesHtml(ctx) {
-  const typed = S.tagTyped[ctx] || '';
-  const exclude = new Set(tagEntryExclude(ctx));
-  const { matches, exact, all } = U.tagMatches(typed, tagsWithCounts(), exclude);
-  const clean = U.cleanName(typed);
-  // The full list is names only, so VoiceOver gets through it fast; a search
-  // adds counts, which tell "stud" (1 piece) from "studs" (6).
-  const chipText = (t) => (all ? esc(t.name) : `${esc(t.name)}, on ${plural(t.count, 'piece')}`);
-  const items = matches.map((t) => `<li><button type="button" class="chip" data-act="pick-tag" data-name="${esc(t.name)}" data-key="tm-${t.id}">${chipText(t)}</button></li>`);
-  let note = '';
-  const [kind, id] = ctx.split(':');
-  const inDraft = kind === 'd' && clean && S.drafts[id]?.tags.some((t) => U.tagKey(t) === U.tagKey(clean));
-  if (clean && exact && exclude.has(exact.id)) note = `<p class="hint">${esc(exact.name)} is already on this piece.</p>`;
-  else if (inDraft) note = `<p class="hint">${esc(clean)} is already on this piece.</p>`;
-  else if (clean && !exact && clean.length <= 40 && items.length) {
-    items.push(`<li><button type="button" class="chip chip-new" data-act="pick-tag" data-name="${esc(clean)}" data-key="tm-new">Add new tag ${esc(clean)}</button></li>`);
-  }
-  if (all && !items.length) {
-    return S.data.tags.length
-      ? '<p class="hint">Every tag you have is already on this piece.</p>'
-      : '';
-  }
-  if (!items.length) return note;
-  const label = all ? 'Your tags' : 'Matching tags';
-  return `<p class="hint" id="tm-label">${label}</p><ul class="chips" aria-labelledby="tm-label">${items.join('')}</ul>${note}`;
-}
-
-function tagEntry(ctx) {
-  return `<div class="tag-entry" data-ctx="${ctx}">
-    <label for="tag-input">Add a tag</label>
-    <input id="tag-input" type="text" data-input="tag" data-key="tag-input" value="${esc(S.tagTyped[ctx] || '')}"
-      autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="40"
->
-    <button type="button" class="btn tag-add" id="tag-add" data-act="add-typed-tag" data-key="tag-add">${esc(addTagLabel(ctx))}</button>
-    <div id="tag-matches">${tagMatchesHtml(ctx)}</div>
-  </div>`;
-}
-
-/** The Add tag button names what it adds: "Add tag gold". */
-function addTagLabel(ctx) {
-  const name = typedTag(ctx);
-  return name ? `Add tag ${name}` : 'Add tag';
+function viewPieceTags(id) {
+  const p = IX.pieceById.get(id);
+  if (!p) return gone('That piece');
+  const on = new Set(IX.tagIdsOf.get(id) || []);
+  const all = [...S.data.tags].sort(U.byName);
+  const list = all.length
+    ? `<ul class="checklist">${all.map((t) => `<li><label class="check-row" for="tc-${t.id}"><input type="checkbox" id="tc-${t.id}" data-tag-toggle="${t.id}" data-piece="${id}" data-key="tc-${t.id}"${on.has(t.id) ? ' checked' : ''}><span>${esc(t.name)}</span></label></li>`).join('')}</ul>`
+    : '<p class="empty">No tags yet.</p>';
+  const typed = S.newTag[id] || '';
+  const fresh = S.justAdded === id;
+  return page(`Tags for ${p.name}`, `${list}
+    <form class="stack new-tag" data-form="new-tag" data-piece="${id}" novalidate>
+      ${field({ id: 'new-tag', label: 'New tag', name: 'tag', value: typed, attrs: `data-input="new-tag" data-piece="${id}" data-key="new-tag" maxlength="40" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done"` })}
+      <button type="submit" class="btn" id="new-tag-add" data-key="new-tag-add">${esc(newTagLabel(id, typed))}</button>
+    </form>
+    ${fresh ? '<button type="button" class="btn" data-act="add-another" data-key="add-another">Add another piece</button>' : ''}
+    <button type="button" class="btn primary" data-act="back" data-key="done">Done</button>
+    <button type="button" class="btn" data-act="go" data-to="tags" data-key="manage-tags">Rename or delete tags</button>`);
 }
 
 /** "Rename gold", or "Merge gold into Gold" when the new name is another tag's. */
@@ -541,9 +521,8 @@ function viewPiece(id) {
   if (!p) return gone('That piece');
   const owner = isOwner();
   const tags = tagsOf(id);
-  const tagList = tags.length
-    ? `<ul class="tags">${tags.map((t) => `<li><span class="tag-name">${esc(t.name)}</span>${owner ? `<button type="button" class="link-btn" data-act="untag" data-piece="${id}" data-tag="${t.id}" data-key="untag-${t.id}" aria-label="Remove tag ${esc(t.name)}">Remove</button>` : ''}</li>`).join('')}</ul>`
-    : '<p class="empty">No tags yet.</p>';
+  const tagList = (tags.length ? `<p>${esc(tags.map((t) => t.name).join(', '))}</p>` : '<p class="empty">No tags yet.</p>')
+    + (owner ? `<button type="button" class="btn" data-act="go" data-to="piece/${id}/tags" data-key="to-tags">Change tags for ${esc(p.name)}</button>` : '');
   let sets = '';
   if (owner) {
     const in_ = setsOfPiece(id);
@@ -558,24 +537,17 @@ function viewPiece(id) {
   const change = owner ? `<h2>Change</h2><div class="actions">
       <button type="button" class="btn" data-act="go" data-to="piece/${id}/rename" data-key="rename">Rename ${esc(p.name)}</button>
       <button type="button" class="btn danger" data-act="delete-piece" data-id="${id}" data-key="delete">Delete ${esc(p.name)}</button></div>` : '';
-  return page(p.name, `<h2>Tags</h2>${tagList}${owner ? tagEntry(`p:${id}`) : ''}${sets}${store}${change}`);
+  return page(p.name, `<h2>Tags</h2>${tagList}${sets}${store}${change}`);
 }
 
 function viewAddPiece(wishId = null) {
   const w = wishId ? IX.wishById.get(wishId) : null;
   if (wishId && !w) return gone('That wish list item');
   const dk = wishId ? `buy-${wishId}` : 'new';
-  const d = S.drafts[dk] || (S.drafts[dk] = { name: w ? w.name : '', tags: [] });
-  const ctx = `d:${dk}`;
-  const chosen = d.tags.length
-    ? `<ul class="tags" aria-labelledby="chosen-label">${d.tags.map((t) => `<li><span class="tag-name">${esc(t)}</span><button type="button" class="link-btn" data-act="draft-untag" data-draft="${dk}" data-name="${esc(t)}" data-key="dut-${esc(U.tagKey(t))}" aria-label="Remove tag ${esc(t)}">Remove</button></li>`).join('')}</ul>`
-    : '<p class="empty">No tags yet.</p>';
+  const d = S.drafts[dk] || (S.drafts[dk] = { name: w ? w.name : '' });
   return page(w ? `Add ${w.name} to your collection` : 'Add a piece', `
     <form class="stack" data-form="add-piece" data-draft="${dk}" data-wish="${wishId || ''}" novalidate>
-      ${field({ id: 'name', label: 'Name', name: 'name', value: d.name, attrs: `data-input="draft" data-draft="${dk}" data-field="name" data-key="name" maxlength="120" autocomplete="off" enterkeyhint="next"` })}
-      ${tagEntry(ctx)}
-      <p class="label" id="chosen-label">Tags on this piece</p>
-      ${chosen}
+      ${field({ id: 'name', label: 'Name', name: 'name', value: d.name, attrs: `data-input="draft" data-draft="${dk}" data-field="name" data-key="name" maxlength="120" autocomplete="off" enterkeyhint="done"` })}
       <button type="submit" class="btn primary" data-key="save">${w ? 'Save to collection' : 'Save piece'}</button>
     </form>`);
 }
@@ -986,95 +958,12 @@ async function reloadAndDraw(focus) {
 
 /* ============================ actions ============================ */
 
-/** focus: the data-key to land on afterwards; the tag box unless she's working down the list. */
-async function pickTag(ctx, name, focus = 'tag-input') {
-  clearTimeout(timers.tag);
-  const [kind, id] = ctx.split(':');
-  const clean = U.cleanName(name);
-  if (!clean) { alertMsg('Type a tag first.'); return; }
-  if (clean.length > 40) { alertMsg('Tags can be up to 40 characters.'); return; }
-  const existing = S.data.tags.find((t) => t.name.toLowerCase() === clean.toLowerCase());
-  const label = existing ? existing.name : clean;
-  const already = kind === 'p'
-    ? existing && (IX.tagIdsOf.get(id) || []).includes(existing.id)
-    : S.drafts[id].tags.some((t) => U.tagKey(t) === U.tagKey(label));
-  if (already) { say(`${label} is already on this piece`); return; }
-  if (kind === 'p') {
-    await db.addTag(id, label);
-    S.tagTyped[ctx] = '';
-    await reloadAndDraw(focus);
-  } else {
-    const d = S.drafts[id];
-    if (!d.tags.some((t) => U.tagKey(t) === U.tagKey(label))) d.tags.push(label);
-    S.tagTyped[ctx] = '';
-    render({ focus });
-  }
-  say(`Added tag ${label}`);
-}
-
-function typedTag(ctx) {
-  const typed = U.cleanName(S.tagTyped[ctx] || '');
-  if (!typed) return null;
-  const exact = S.data.tags.find((t) => t.name.toLowerCase() === typed.toLowerCase());
-  return exact ? exact.name : typed;
-}
-
-/**
- * Enter or Save with a tag still typed: an existing tag, or a new one nothing is
- * close to, goes straight on. When close tags exist she chooses, so "stud"
- * doesn't quietly start a second "studs". Returns the close names, or [] to add.
- */
-function closeTagsFor(ctx, name) {
-  if (S.data.tags.some((t) => t.name.toLowerCase() === name.toLowerCase())) return [];
-  const exclude = new Set(tagEntryExclude(ctx));
-  return U.tagMatches(name, tagsWithCounts(), exclude).matches.map((t) => t.name);
-}
-/**
- * Enter or the Add tag button: add what's typed, unless close tags need a choice.
- * Call it inside run(), which ignores a second run() started from within.
- */
-function addTypedTag(ctx) {
-  clearTimeout(timers.tag);
-  const name = typedTag(ctx);
-  if (!name) { alertMsg('Type a tag first.'); $('#tag-input')?.focus(); return undefined; }
-  const close = closeTagsFor(ctx, name);
-  if (close.length) { say(closeTagsMsg(name, close)); return undefined; }
-  return pickTag(ctx, name);
-}
-const closeTagsMsg = (name, close) => `No tag named ${name} yet. Close tags: ${U.listText(close)}.`;
-
 const ACTIONS = {
   back: () => back(),
   // A button that opens another page (Add piece, New set, Edit...).
   go: (el) => go(el.dataset.to, { from: el.dataset.key }),
   async retry() { if (S.me) { await refresh(); render({ nav: true }); } else { await boot(); } },
-  'pick-tag'(el) {
-    const ctx = el.closest('.tag-entry').dataset.ctx;
-    // Tapping down the full list: land on the next tag, so several go on in a row.
-    let focus = 'tag-input';
-    if (!U.cleanName(S.tagTyped[ctx] || '')) {
-      const chips = [...el.closest('.chips').querySelectorAll('button')];
-      const i = chips.indexOf(el);
-      const next = chips[i + 1] || chips[i - 1];
-      if (next) focus = next.dataset.key;
-    }
-    return pickTag(ctx, el.dataset.name, focus);
-  },
-  'add-typed-tag': (el) => addTypedTag(el.closest('.tag-entry').dataset.ctx),
-  async untag(el) {
-    const t = IX.tagById.get(el.dataset.tag);
-    const tags = tagsOf(el.dataset.piece);
-    const next = tags[tags.findIndex((x) => x.id === el.dataset.tag) + 1];
-    await db.removeTag(el.dataset.piece, el.dataset.tag);
-    await reloadAndDraw(next ? `untag-${next.id}` : 'tag-input');
-    say(`Removed tag ${t?.name || ''}`);
-  },
-  'draft-untag'(el) {
-    const d = S.drafts[el.dataset.draft];
-    d.tags = d.tags.filter((t) => t !== el.dataset.name);
-    render({ focus: 'tag-input' });
-    say(`Removed tag ${el.dataset.name}`);
-  },
+  'add-another': () => go('add-piece', { replace: true }),
   async 'delete-piece'(el) {
     const p = IX.pieceById.get(el.dataset.id);
     if (!p || !window.confirm(`Delete ${p.name}? It also leaves every set. This can't be undone.`)) return;
@@ -1301,31 +1190,36 @@ const FORMS = {
   },
   search() { updateSearch('search', true); },
   pick() { updateSearch('pick', true); },
+  async 'new-tag'(form) {
+    const id = form.dataset.piece;
+    const p = IX.pieceById.get(id);
+    const name = U.cleanName($('#new-tag').value);
+    if (!name) return invalid('new-tag', 'Type a tag first.');
+    if (name.length > 40) return invalid('new-tag', 'Tags can be up to 40 characters.');
+    const exact = S.data.tags.find((t) => t.name.toLowerCase() === name.toLowerCase());
+    const label = exact ? exact.name : name;
+    if (exact && (IX.tagIdsOf.get(id) || []).includes(exact.id)) {
+      say(`${label} is already on ${p?.name || 'this piece'}`);
+      return;
+    }
+    await db.addTag(id, label);
+    S.newTag[id] = '';
+    await reloadAndDraw('new-tag');
+    say(`Added ${label}`);
+  },
   async 'add-piece'(form) {
     const dk = form.dataset.draft;
     const d = S.drafts[dk];
     const wishId = form.dataset.wish || null;
     d.name = U.cleanName($('#name').value);
     if (!d.name) return invalid('name', 'Give the piece a name.');
-    const left = typedTag(`d:${dk}`);
-    if (left) {
-      if (left.length > 40) return invalid('tag-input', 'Tags can be up to 40 characters.');
-      const close = closeTagsFor(`d:${dk}`, left);
-      if (close.length) return invalid('tag-input', closeTagsMsg(left, close));
-      if (!d.tags.some((t) => U.tagKey(t) === U.tagKey(left))) d.tags.push(left);
-    }
-    const id = await db.addPiece(d.name, d.tags, wishId);
+    const id = await db.addPiece(d.name, [], wishId);
     const name = d.name;
     delete S.drafts[dk];
-    S.tagTyped[`d:${dk}`] = '';
     await refresh();
-    if (wishId) {
-      go(`piece/${id}`, { replace: true });
-      say(`Moved ${name} to your collection`, 400);
-    } else {
-      render({ focus: 'name' });
-      say(`Saved ${name}. Ready for the next piece.`);
-    }
+    S.justAdded = wishId ? null : id;
+    go(`piece/${id}/tags`, { replace: true });
+    say(wishId ? `Moved ${name} to your collection` : `Saved ${name}`, 400);
   },
   async rename(form) {
     const name = U.cleanName($('#rename').value);
@@ -1471,18 +1365,11 @@ document.addEventListener('input', (e) => {
   if (!kind) return;
   if (kind === 'search') { S.query = el.value; updateSearch('search'); }
   else if (kind === 'pick') { S.pickQuery = el.value; updateSearch('pick'); }
-  else if (kind === 'tag') {
-    const ctx = el.closest('.tag-entry').dataset.ctx;
-    S.tagTyped[ctx] = el.value;
-    $('#tag-matches').innerHTML = tagMatchesHtml(ctx);
-    const addBtn = $('#tag-add');
-    if (addBtn) addBtn.textContent = addTagLabel(ctx);
+  else if (kind === 'new-tag') {
+    S.newTag[el.dataset.piece] = el.value;
+    const btn = $('#new-tag-add');
+    if (btn) btn.textContent = newTagLabel(el.dataset.piece, el.value);
     S.lastHtml = view(currentPath());
-    debounce('tag', () => {
-      const n = $('#tag-matches')?.querySelectorAll('.chip:not(.chip-new)').length || 0;
-      if (!U.cleanName(el.value)) return;
-      if (n) say(plural(n, 'matching tag'));
-    }, 900);
   } else if (kind === 'draft') {
     const d = S.drafts[el.dataset.draft];
     if (d) d[el.dataset.field] = el.value;
@@ -1504,22 +1391,33 @@ document.addEventListener('input', (e) => {
 
 document.addEventListener('change', (e) => {
   const el = e.target;
+  if (el.dataset?.tagToggle) { toggleTag(el); return; }
   if (el.dataset?.input === 'draft' && el.dataset.draft === 'suggest' && el.dataset.field === 'link') readDraftLink();
 });
 
-document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Enter' || e.isComposing) return;
-  const el = e.target;
-  if (el.id === 'tag-input') {
-    e.preventDefault();
-    const ctx = el.closest('.tag-entry').dataset.ctx;
-    if (!typedTag(ctx)) { clearTimeout(timers.tag); return; }
-    run(() => addTypedTag(ctx));
-  } else if (el.id === 'name' && el.closest('[data-form="add-piece"]')) {
-    e.preventDefault();
-    $('#tag-input')?.focus();
-  }
-});
+/**
+ * A tag checkbox: saved at once. The page isn't redrawn, so VoiceOver stays on
+ * the checkbox she just used; if the save fails, the box goes back.
+ */
+function toggleTag(el) {
+  const pieceId = el.dataset.piece;
+  const tagId = el.dataset.tagToggle;
+  const t = IX.tagById.get(tagId);
+  const on = el.checked;
+  if (S.busy || !t) { el.checked = !on; return; }
+  run(async () => {
+    try {
+      if (on) await db.addTag(pieceId, t.name);
+      else await db.removeTag(pieceId, tagId);
+    } catch (err) {
+      el.checked = !on;
+      throw err;
+    }
+    await refresh();
+    S.lastHtml = view(currentPath());
+    say(`${on ? 'Added' : 'Removed'} ${t.name}`);
+  });
+}
 
 /* ---------- clicks and submits ---------- */
 
