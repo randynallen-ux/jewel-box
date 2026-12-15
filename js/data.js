@@ -84,6 +84,8 @@ async function makeReal() {
     async renamePiece(id, name) { ok(await sb.from('pieces').update({ name: cleanName(name) }).eq('id', id)); },
     async deletePiece(id) { ok(await sb.from('pieces').delete().eq('id', id)); },
     async addTag(pieceId, name) { return ok(await sb.rpc('add_tag', { p_piece: pieceId, p_name: name })); },
+    /** A tag on no piece yet; an existing tag of that name is returned as is. */
+    async makeTag(name) { return ok(await sb.rpc('tag_id_for', { p_name: name })); },
     async removeTag(pieceId, tagId) { ok(await sb.from('piece_tags').delete().eq('piece_id', pieceId).eq('tag_id', tagId)); },
     async renameTag(id, name) { return ok(await sb.rpc('rename_tag', { p_id: id, p_name: name })); },
     async deleteTag(id) { ok(await sb.from('tags').delete().eq('id', id)); },
@@ -308,6 +310,7 @@ function makeDemo() {
       changed();
       return t;
     },
+    async makeTag(name) { owner(); const t = tagIdFor(name); changed(); return t; },
     async removeTag(pieceId, tagId) { owner(); st.pieceTags = st.pieceTags.filter((x) => !(x.piece_id === pieceId && x.tag_id === tagId)); changed(); },
     async renameTag(id, name) {
       owner();
