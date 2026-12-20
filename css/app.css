@@ -358,7 +358,9 @@ fieldset {
 
 .card h2 { border-top: 0; margin-top: 0.5rem; padding-top: 0.5rem; }
 
-/* ---------- spoken status, shown too ---------- */
+/* ---------- spoken status, shown too ----------
+   #status and #alert (class sr) are what VoiceOver hears. The pinned boxes below are only
+   the on-screen copy and are aria-hidden: VoiceOver can't scroll a pinned box into view. */
 
 .toast {
   position: fixed;

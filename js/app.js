@@ -117,28 +117,45 @@ function setsOfPiece(pieceId) {
 
 /* ============================ speaking ============================ */
 
-let sayTimer;
+/*
+ * Each message goes to two places: an invisible live region at the top of the page,
+ * which VoiceOver reads, and a box pinned to the screen, which only eyes see
+ * (aria-hidden). VoiceOver must never land on the pinned box: it can't scroll it into
+ * view, and on a long page that left her stuck at the bottom.
+ */
+const sayT = { show: 0, hide: 0 };
 /** Polite status: read after whatever VoiceOver is saying, and shown as a toast. */
 function say(msg, delay = 0) {
-  const el = $('#status');
-  clearTimeout(sayTimer);
-  clearTimeout(el._hide);
-  el.textContent = '';
-  sayTimer = setTimeout(() => {
-    el.textContent = msg;
-    el.classList.add('show');
-    el._hide = setTimeout(() => { el.classList.remove('show'); el.textContent = ''; }, 7000);
+  const live = $('#status');
+  const toast = $('#toast');
+  clearTimeout(sayT.show);
+  clearTimeout(sayT.hide);
+  live.textContent = '';
+  sayT.show = setTimeout(() => {
+    live.textContent = msg;
+    toast.textContent = msg;
+    toast.classList.add('show');
+    sayT.hide = setTimeout(() => {
+      toast.classList.remove('show');
+      toast.textContent = '';
+      live.textContent = '';
+    }, 7000);
   }, 80 + delay);
 }
 
-function alertMsg(msg) {
-  const el = $('#alert');
-  el.textContent = '';
-  clearTimeout(el._hide);
-  setTimeout(() => { el.textContent = msg; }, 60);
-  el._hide = setTimeout(() => { el.textContent = ''; }, 9000);
+const alertT = { show: 0, hide: 0 };
+function setAlertText(msg) {
+  $('#alert').textContent = msg;
+  $('#alert-box').textContent = msg;
 }
-const clearAlert = () => { const el = $('#alert'); clearTimeout(el._hide); el.textContent = ''; };
+function alertMsg(msg) {
+  clearTimeout(alertT.show);
+  clearTimeout(alertT.hide);
+  setAlertText('');
+  alertT.show = setTimeout(() => setAlertText(msg), 60);
+  alertT.hide = setTimeout(() => setAlertText(''), 9000);
+}
+const clearAlert = () => { clearTimeout(alertT.show); clearTimeout(alertT.hide); setAlertText(''); };
 
 const isNetworkMsg = (m) => /Failed to fetch|NetworkError|network|Load failed|Failed to send a request|fetch failed/i.test(m);
 const isNetwork = (e) => isNetworkMsg(String(e?.message || e || ''));
