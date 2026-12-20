@@ -9,10 +9,29 @@ export const isDemo = !SUPABASE_URL || new URLSearchParams(location.search).has(
 
 /* ======================= Supabase ======================= */
 
+/*
+ * A request that hangs (a phone waking from sleep can leave one hanging) gives up after
+ * 25 seconds with an error she hears. Without a limit the app would wait on it forever,
+ * ignoring every other button until she closed the app.
+ */
+const LIMIT_MS = 25000;
+function timedFetch(input, init = {}) {
+  if (typeof AbortSignal === 'undefined' || !AbortSignal.timeout) return fetch(input, init);
+  let signal = AbortSignal.timeout(LIMIT_MS);
+  if (init.signal) {
+    if (!AbortSignal.any) return fetch(input, init);
+    signal = AbortSignal.any([init.signal, signal]);
+  }
+  return fetch(input, { ...init, signal });
+}
+
 async function makeReal() {
-  const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
+  // Pinned: the version this app was last checked with (2026-12-20). "@2" would pick up
+  // every new release the day it ships, untested on her phone.
+  const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/+esm');
   const sb = createClient(SUPABASE_URL, SUPABASE_KEY, {
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+    global: { fetch: timedFetch },
   });
   const ok = ({ data, error }) => { if (error) throw error; return data; };
   let channel = null;

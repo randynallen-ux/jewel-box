@@ -189,7 +189,8 @@ nav a[aria-current="page"] .badge { background: var(--accent-text); color: var(-
   text-underline-offset: 3px;
 }
 
-.back::before { content: "\2039"; font-size: 1.4em; line-height: 1; margin-right: 0.35rem; text-decoration: none; }
+/* The arrow is a real, aria-hidden span: VoiceOver reads CSS content text aloud. */
+.back .chev { display: inline-block; font-size: 1.4em; line-height: 1; margin-right: 0.35rem; text-decoration: none; }
 
 .link-btn {
   flex: none;

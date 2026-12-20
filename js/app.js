@@ -157,11 +157,14 @@ function alertMsg(msg) {
 }
 const clearAlert = () => { clearTimeout(alertT.show); clearTimeout(alertT.hide); setAlertText(''); };
 
-const isNetworkMsg = (m) => /Failed to fetch|NetworkError|network|Load failed|Failed to send a request|fetch failed/i.test(m);
-const isNetwork = (e) => isNetworkMsg(String(e?.message || e || ''));
+const isTimeoutMsg = (m) => /timed out|TimeoutError/i.test(m);
+const isNetworkMsg = (m) => isTimeoutMsg(m) || /Failed to fetch|NetworkError|network|Load failed|Failed to send a request|fetch failed/i.test(m);
+const isNetwork = (e) => isNetworkMsg(String(e?.message || e?.name || e || ''));
 
 function friendly(e) {
-  const m = String(e?.message || e?.code || e || '');
+  const m = `${e?.name || ''} ${String(e?.message || e?.code || e || '')}`;
+  // A slow answer may still have saved, so this one doesn't say nothing was saved.
+  if (isTimeoutMsg(m)) return `${APP}'s server took too long to answer. It may not have saved.`;
   if (isNetworkMsg(m)) return `${APP} can't reach its server right now. Nothing was saved.`;
   if (/not_invited/.test(m)) return "That username isn't on the invite list.";
   if (/already_registered/.test(m)) return 'That username already has a login. Use Sign in instead.';
@@ -357,7 +360,7 @@ function onRoute() {
 /* ============================ rendering ============================ */
 
 function backButton() {
-  return `<button type="button" class="back" data-act="back" data-key="back">Back to ${esc(titleOf(backTarget()))}</button>`;
+  return `<button type="button" class="back" data-act="back" data-key="back"><span class="chev" aria-hidden="true">\u2039</span>Back to ${esc(titleOf(backTarget()))}</button>`;
 }
 
 function page(title, body, { backBtn = true } = {}) {
@@ -373,11 +376,20 @@ function renderNav() {
     ? [['collection', 'Collection'], ['sets', 'Sets'], ['wish', 'Wish list'], ['suggestions', 'Suggestions'], ['settings', 'Settings']]
     : [['sent', 'Sent'], ['collection', 'Collection'], ['wish', 'Wish list'], ['settings', 'Settings']];
   const n = owner ? newSuggestions().length : 0;
-  const html = `<ul>${items.map(([r, label]) => {
+  // The links are built once and then changed in place, so a new suggestion arriving
+  // in the background never pulls a link out from under VoiceOver.
+  const shape = items.map(([r]) => r).join(',');
+  if (nav._shape !== shape) {
+    nav.innerHTML = `<ul>${items.map(([r, label]) => `<li><a href="#${r}" data-nav="${r}">${label}<span class="nav-extra"></span></a></li>`).join('')}</ul>`;
+    nav._shape = shape;
+  }
+  for (const a of nav.querySelectorAll('a[data-nav]')) {
+    const r = a.dataset.nav;
+    if (section === r) { if (a.getAttribute('aria-current') !== 'page') a.setAttribute('aria-current', 'page'); } else a.removeAttribute('aria-current');
     const extra = r === 'suggestions' && n ? `<span class="sr">, </span><span class="badge">${n} new</span>` : '';
-    return `<li><a href="#${r}" data-nav="${r}"${section === r ? ' aria-current="page"' : ''}>${label}${extra}</a></li>`;
-  }).join('')}</ul>`;
-  if (html !== nav._html) { nav.innerHTML = html; nav._html = html; }
+    const box = a.querySelector('.nav-extra');
+    if (box.innerHTML !== extra) box.innerHTML = extra;
+  }
   nav.hidden = false;
 }
 
@@ -422,7 +434,10 @@ function render({ nav: navigated = false, focus = null } = {}) {
   if (!S.me) return;
   renderNav();
   const path = currentPath();
-  const keep = navigated ? null : (focus || document.activeElement?.closest?.('[data-key]')?.dataset.key);
+  const active = document.activeElement;
+  // Where VoiceOver is now: a control's key, or the heading (no key; the fallback below refocuses it).
+  const keep = navigated ? null
+    : (focus || active?.closest?.('[data-key]')?.dataset.key || (active?.id === 'page-title' ? 'page-title' : null));
   const html = view(path);
   main.innerHTML = html;
   S.lastHtml = html;
@@ -440,13 +455,21 @@ function render({ nav: navigated = false, focus = null } = {}) {
   }
 }
 
-/** After a background change: redraw only if something changed, and never under her fingers. */
-function redraw() {
+/**
+ * After a change: redraw only if something changed, and never under her fingers.
+ * A background change (another device, a suggestion arriving) leaves Brooke's page
+ * alone: redrawing would pull the element VoiceOver is reading out from under it.
+ * Only the Suggestions page, where new ones should appear, and a page whose item is
+ * gone are redrawn; the rest catch up on her next page change.
+ */
+function redraw({ background = false } = {}) {
   if (!S.me) return;
   renderNav();
   const active = document.activeElement;
   if (active && main.contains(active) && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)) return;
-  if (view(currentPath()) === S.lastHtml) return;
+  const path = currentPath();
+  if (background && isOwner() && parts(path)[0] !== 'suggestions' && routeExists(path)) return;
+  if (view(path) === S.lastHtml) return;
   render();
 }
 
@@ -962,7 +985,7 @@ function showLogin(msg = '') {
   S.me = null;
   nav.hidden = true;
   nav.innerHTML = '';
-  nav._html = '';
+  nav._shape = '';
   document.title = APP;
   main.innerHTML = `<h1 id="page-title" tabindex="-1">${APP}</h1>
     <p>${isDemo ? "Practice copy: any username and password work. Sign in as randy to see Randy's side." : 'Sign in with your username and password.'}</p>
@@ -1010,7 +1033,7 @@ function softRefresh() {
         else if (fresh.length > 1) say(`${fresh.length} new suggestions from ${helperName()}`);
       }
       knownNew = new Set(newSuggestions().map((s) => s.id));
-      redraw();
+      redraw({ background: true });
     } catch (e) { console.warn('refresh failed', e); }
   }, 400);
 }
