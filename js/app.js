@@ -171,11 +171,12 @@ const isTimeoutMsg = (m) => /timed out|TimeoutError/i.test(m);
 const isNetworkMsg = (m) => isTimeoutMsg(m) || /Failed to fetch|NetworkError|network|Load failed|Failed to send a request|fetch failed/i.test(m);
 const isNetwork = (e) => isNetworkMsg(String(e?.message || e?.name || e || ''));
 
-function friendly(e) {
+/** Words for an error. `saving`: false when nothing was being saved (signing in). */
+function friendly(e, { saving = true } = {}) {
   const m = `${e?.name || ''} ${String(e?.message || e?.code || e || '')}`;
   // A slow answer may still have saved, so this one doesn't say nothing was saved.
-  if (isTimeoutMsg(m)) return `${APP}'s server took too long to answer. It may not have saved.`;
-  if (isNetworkMsg(m)) return `${APP} can't reach its server right now. Nothing was saved.`;
+  if (isTimeoutMsg(m)) return `${APP}'s server took too long to answer.${saving ? ' It may not have saved.' : ''}`;
+  if (isNetworkMsg(m)) return `${APP} can't reach its server right now.${saving ? ' Nothing was saved.' : ''}`;
   if (/not_invited/.test(m)) return "That username isn't on the invite list.";
   if (/already_registered/.test(m)) return 'That username already has a login. Use Sign in instead.';
   if (/bad_username/.test(m)) return 'Usernames are 2 to 30 letters or numbers.';
@@ -471,16 +472,18 @@ function render({ nav: navigated = false, focus = null } = {}) {
  * After a change: redraw only if something changed, and never under her fingers.
  * A background change (another device, a suggestion arriving) leaves Brooke's page
  * alone: redrawing would pull the element VoiceOver is reading out from under it.
- * Only the Suggestions page, where new ones should appear, and a page whose item is
- * gone are redrawn; the rest catch up on her next page change.
+ * Only the pages whose job is to show news (her Suggestions, Randy's Sent) and a page
+ * whose item is gone are redrawn; the rest catch up on the next page change. Randy's
+ * side too: otherwise every save of hers would throw his page back to the top.
  */
+const LIVE_PAGES = new Set(['suggestions', 'sent']);
 function redraw({ background = false } = {}) {
   if (!S.me) return;
   renderNav();
   const active = document.activeElement;
   if (active && main.contains(active) && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)) return;
   const path = currentPath();
-  if (background && isOwner() && parts(path)[0] !== 'suggestions' && routeExists(path)) return;
+  if (background && !LIVE_PAGES.has(parts(path)[0]) && routeExists(path)) return;
   if (view(path) === S.lastHtml) return;
   render();
 }
@@ -1286,7 +1289,7 @@ const FORMS = {
     } catch (e) {
       console.error(e);
       msg.textContent = '';
-      setTimeout(() => { msg.textContent = friendly(e); }, 60);
+      setTimeout(() => { msg.textContent = friendly(e, { saving: false }); }, 60);
     } finally {
       btns.forEach((b) => { b.disabled = false; });
     }
@@ -1522,33 +1525,68 @@ document.addEventListener('change', (e) => {
  * wait their turn instead of being dropped, so working down a long list is safe.
  */
 let tagSaves = Promise.resolve();
+let tagWaiting = 0;
+const tagPages = new Set(); // pages she ticked boxes on while saves were waiting
 function toggleTag(el) {
   const pieceId = el.dataset.piece;
   const tagId = el.dataset.tagToggle;
   const on = el.checked;
   if (!IX.tagById.has(tagId) || !IX.pieceById.has(pieceId)) { el.checked = !on; return; }
-  tagSaves = tagSaves.then(() => saveTagTick(el, pieceId, tagId, on));
+  // On a piece's page the row is a tag; on a tag's page the row is a piece.
+  const onTagPage = parts(currentPath())[0] === 'tag';
+  setTagLocally(pieceId, tagId, on); // a search typed while saves wait still shows her ticks
+  tagWaiting++;
+  tagPages.add(currentPath());
+  tagSaves = tagSaves
+    .then(() => saveTagTick(el, pieceId, tagId, on, onTagPage))
+    .catch((err) => console.error(err))
+    .then(() => { if (--tagWaiting === 0) return afterTagSaves(); });
 }
 
-async function saveTagTick(el, pieceId, tagId, on) {
+function setTagLocally(pieceId, tagId, on) {
+  const list = S.data.pieceTags.filter((pt) => !(pt.piece_id === pieceId && pt.tag_id === tagId));
+  if (on) list.push({ piece_id: pieceId, tag_id: tagId });
+  S.data.pieceTags = list;
+  reindex();
+}
+
+/** Never rejects: a failed tick must not stop the ticks queued after it. */
+async function saveTagTick(el, pieceId, tagId, on, onTagPage) {
   const t = IX.tagById.get(tagId);
   const p = IX.pieceById.get(pieceId);
   if (!t || !p) { el.checked = !on; return; }
-  clearAlert();
   try {
     if (on) await db.addTag(pieceId, t.name);
     else await db.removeTag(pieceId, tagId);
   } catch (err) {
     el.checked = !on;
+    setTagLocally(pieceId, tagId, !on);
     console.error(err);
     alertMsg(friendly(err));
     return;
   }
-  try { await refresh(); } catch (err) { console.error(err); }
-  S.lastHtml = view(currentPath());
-  // On a piece's page the row is a tag; on a tag's page the row is a piece.
-  const onTagPage = parts(currentPath())[0] === 'tag';
   say(onTagPage ? `${on ? 'Added to' : 'Removed from'} ${p.name}` : `${on ? 'Added' : 'Removed'} ${t.name}`);
+}
+
+/**
+ * Once the last waiting tick is saved: reload once. On the page she ticked, her ticks
+ * are already on screen and it isn't redrawn under her. A page she has moved to since
+ * (Done, Back) was drawn before the saves landed, so it is drawn again.
+ */
+async function afterTagSaves() {
+  try {
+    await refresh();
+    const path = currentPath();
+    const ticked = tagPages.has(path);
+    tagPages.clear();
+    if (ticked) {
+      // Boxes are set in place to what was saved (a failed tick went back already).
+      for (const box of main.querySelectorAll('input[data-tag-toggle]')) {
+        box.checked = (IX.tagIdsOf.get(box.dataset.piece) || []).includes(box.dataset.tagToggle);
+      }
+      S.lastHtml = view(path);
+    } else redraw();
+  } catch (err) { console.error(err); }
 }
 
 /* ---------- clicks and submits ---------- */
@@ -1634,6 +1672,8 @@ async function start() {
       me = await db.me();
     } catch (e) {
       if (isNetwork(e)) { showUnreachable(); return; }
+      // Signed out on the server (an old session): just the sign-in page.
+      if (/no_user/.test(e?.message)) { db.signOut().catch(() => {}); showLogin(); return; }
       await db.signOut();
       showLogin(`This login isn't set up for ${APP}.`);
       return;

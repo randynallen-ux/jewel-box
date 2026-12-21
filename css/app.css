@@ -149,6 +149,8 @@ nav a[aria-current="page"] {
   line-height: 1.5;
 }
 
+.nav-extra:empty { display: none; }
+
 nav a[aria-current="page"] .badge { background: var(--accent-text); color: var(--accent); }
 
 /* ---------- buttons ---------- */

@@ -71,8 +71,15 @@ async function makeReal() {
     async changePassword(pw) { ok(await sb.auth.updateUser({ password: String(pw) })); },
     async resetOwnerPassword(pw) { await call('reset-password', { password: String(pw) }); },
     async me() {
-      const { data: { user } } = await sb.auth.getUser();
-      if (!user) throw new Error('no_user');
+      const { data: { user }, error } = await sb.auth.getUser();
+      if (!user) {
+        // No answer (no connection, too slow, server trouble) isn't "not signed in":
+        // only a definite 4xx from the server is.
+        if (error && !(error.status >= 400 && error.status < 500)) {
+          throw Object.assign(new Error(`NetworkError: ${error.message || error.name}`), { name: 'NetworkError' });
+        }
+        throw new Error('no_user');
+      }
       return ok(await sb.from('profiles').select('*').eq('id', user.id).single());
     },
     async profiles() { return ok(await sb.from('profiles').select('*')); },
