@@ -28,7 +28,6 @@ const S = {
   justAdded: null, // piece just made with Add piece: its Tags page offers Add another piece
   drafts: {}, // unsaved forms
   pform: { side: 'left', place: 'Lobe', other: '' }, // add-a-piercing form
-  reading: new Set(), // wish items whose store page is being read
   readingDraft: null, // pending read for the suggestion form
   readDone: false,
   busy: false,
@@ -135,27 +134,38 @@ function say(msg, delay = 0) {
     live.textContent = msg;
     toast.textContent = msg;
     toast.classList.add('show');
+    // Only the on-screen copy goes away on a timer. The spoken text stays until the next
+    // message or page change: text vanishing while VoiceOver sits on it strands VoiceOver.
     sayT.hide = setTimeout(() => {
       toast.classList.remove('show');
       toast.textContent = '';
-      live.textContent = '';
     }, 7000);
   }, 80 + delay);
 }
 
 const alertT = { show: 0, hide: 0 };
-function setAlertText(msg) {
-  $('#alert').textContent = msg;
-  $('#alert-box').textContent = msg;
-}
 function alertMsg(msg) {
   clearTimeout(alertT.show);
   clearTimeout(alertT.hide);
-  setAlertText('');
-  alertT.show = setTimeout(() => setAlertText(msg), 60);
-  alertT.hide = setTimeout(() => setAlertText(''), 9000);
+  $('#alert').textContent = '';
+  $('#alert-box').textContent = '';
+  alertT.show = setTimeout(() => { $('#alert').textContent = msg; $('#alert-box').textContent = msg; }, 60);
+  alertT.hide = setTimeout(() => { $('#alert-box').textContent = ''; }, 9000);
 }
-const clearAlert = () => { clearTimeout(alertT.show); clearTimeout(alertT.hide); setAlertText(''); };
+const clearAlert = () => {
+  clearTimeout(alertT.show);
+  clearTimeout(alertT.hide);
+  $('#alert').textContent = '';
+  $('#alert-box').textContent = '';
+};
+/**
+ * On a page change, where VoiceOver moves to the new heading anyway, the old words go.
+ * A message still on its way (say with a delay, right after go) arrives after this.
+ */
+function clearSpoken() {
+  clearAlert();
+  $('#status').textContent = '';
+}
 
 const isTimeoutMsg = (m) => /timed out|TimeoutError/i.test(m);
 const isNetworkMsg = (m) => isTimeoutMsg(m) || /Failed to fetch|NetworkError|network|Load failed|Failed to send a request|fetch failed/i.test(m);
@@ -353,7 +363,7 @@ function onRoute() {
     if (PICKERS.test(h)) S.pickQuery = '';
     if (EDIT_FORMS.test(h)) delete S.drafts[`wish-${parts(h)[1]}`];
   }
-  clearAlert();
+  clearSpoken();
   render({ nav: true });
 }
 
@@ -434,10 +444,9 @@ function render({ nav: navigated = false, focus = null } = {}) {
   if (!S.me) return;
   renderNav();
   const path = currentPath();
-  const active = document.activeElement;
-  // Where VoiceOver is now: a control's key, or the heading (no key; the fallback below refocuses it).
-  const keep = navigated ? null
-    : (focus || active?.closest?.('[data-key]')?.dataset.key || (active?.id === 'page-title' ? 'page-title' : null));
+  // The control to land on after the redraw. On iPhone, swiping with VoiceOver doesn't
+  // move focus, so this is often unknown: then she lands on the heading (below).
+  const keep = navigated ? null : (focus || document.activeElement?.closest?.('[data-key]')?.dataset.key);
   const html = view(path);
   main.innerHTML = html;
   S.lastHtml = html;
@@ -448,10 +457,13 @@ function render({ nav: navigated = false, focus = null } = {}) {
     const el = key && main.querySelector(`[data-key="${CSS.escape(key)}"]`);
     if (el) { el.focus(); el.scrollIntoView({ block: 'center' }); }
     else $('#page-title')?.focus();
-  } else if (keep) {
-    const el = main.querySelector(`[data-key="${CSS.escape(keep)}"]`);
-    if (el) el.focus({ preventScroll: true });
-    else $('#page-title')?.focus({ preventScroll: true });
+  } else {
+    // Everything she was on was just replaced. VoiceOver always gets somewhere real to
+    // stand, and the screen scrolls with it: left on a removed element, or on one off
+    // the screen, VoiceOver falls through to the edge of the page.
+    const el = keep && main.querySelector(`[data-key="${CSS.escape(keep)}"]`);
+    if (el) el.focus();
+    else $('#page-title')?.focus();
   }
 }
 
@@ -749,6 +761,8 @@ function viewWish() {
     : `<p class="empty">${owner ? 'Nothing on your wish list yet.' : `Nothing on ${esc(ownerName())}'s wish list yet.`}</p>`}`, { backBtn: false });
 }
 
+const wishDesc = (w) => (w.description ? `<h2>Store description</h2><p class="desc">${esc(w.description)}</p>` : '');
+
 function viewWishItem(id) {
   const w = IX.wishById.get(id);
   if (!w) return gone('That wish list item');
@@ -756,8 +770,7 @@ function viewWishItem(id) {
   return page(w.name, `
     ${w.note ? `<p><span class="label-inline">${esc(helperName())}'s note:</span> ${esc(w.note)}</p>` : ''}
     ${w.link ? `<p>${linkOut(w.link, `Store page for ${w.name}`)}</p>` : ''}
-    ${w.description ? `<h2>Store description</h2><p class="desc">${esc(w.description)}</p>` : ''}
-    ${S.reading.has(id) ? '<p class="hint">Looking for the store description.</p>' : ''}
+    <div id="wish-desc">${wishDesc(w)}</div>
     ${owner ? `<h2>Change</h2><div class="actions">
       <button type="button" class="btn primary" data-act="go" data-to="buy/${id}" data-key="buy">I bought ${esc(w.name)}</button>
       <button type="button" class="btn" data-act="go" data-to="wish/${id}/edit" data-key="edit">Edit ${esc(w.name)}</button>
@@ -1210,22 +1223,23 @@ function normalizeLink(raw) {
   return undefined; // not a link
 }
 
+/**
+ * After a wish item is saved with a link. The page isn't redrawn: the description is
+ * added in place below the store link, so nothing she may be on is taken away.
+ */
 async function readWishDescription(id, link) {
-  S.reading.add(id);
-  redraw();
-  try {
-    const r = await db.readLink(link);
-    await refresh();
-    const w = IX.wishById.get(id);
-    if (r.description && w && !w.description) {
-      await db.updateWish(id, { description: r.description });
-      await refresh();
-      say(`Found the store description for ${w.name}`);
-    }
-  } finally {
-    S.reading.delete(id);
-    redraw();
+  const r = await db.readLink(link);
+  await refresh();
+  const w = IX.wishById.get(id);
+  if (!r.description || !w || w.description) return;
+  await db.updateWish(id, { description: r.description });
+  await refresh();
+  const box = $('#wish-desc');
+  if (box && currentPath() === `wish/${id}`) {
+    box.innerHTML = wishDesc(IX.wishById.get(id) || w);
+    S.lastHtml = view(currentPath());
   }
+  say(`Found the store description for ${w.name}`);
 }
 
 function readDraftLink() {
@@ -1360,8 +1374,8 @@ const FORMS = {
     delete S.drafts[form.dataset.draft];
     await refresh();
     if (id) { back(); say(`Saved changes to ${name}`, 400); } else { go(`wish/${row.id}`, { replace: true }); say(`Saved ${name} to your wish list`, 400); }
-    // After the page change lands, so the reading note draws on the item's page.
-    if (link && !description) setTimeout(() => readWishDescription(row.id, link), 100);
+    // After the page change lands, so the description is added to the item's page.
+    if (link && !description) setTimeout(() => readWishDescription(row.id, link).catch((e) => console.warn('store page', e)), 100);
   },
   async suggest() {
     const d = S.drafts.suggest;

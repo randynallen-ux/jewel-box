@@ -23,15 +23,16 @@
        a pinned, empty box at the end of the page is where VoiceOver got stuck on a long, scrolling page. -->
   <div id="status" class="sr" role="status" aria-live="polite" aria-atomic="true"></div>
   <div id="alert" class="sr" role="alert" aria-atomic="true"></div>
+  <!-- The same words shown on screen for sighted eyes; hidden from VoiceOver, which hears them above.
+       Pinned to the screen by CSS, so they sit up here: the page's last element is always real content. -->
+  <div id="toast" class="toast" aria-hidden="true"></div>
+  <div id="alert-box" class="alert" aria-hidden="true"></div>
+  <noscript><p>Brooke's Jewel Box needs JavaScript turned on.</p></noscript>
   <p id="demo-banner" class="demo-banner" hidden>Practice copy. Nothing here is saved online.</p>
   <nav id="nav" aria-label="Sections" hidden></nav>
   <main id="main">
     <h1 id="page-title" tabindex="-1">Brooke's Jewel Box</h1>
     <p>Opening.</p>
   </main>
-  <!-- The same words shown on screen for sighted eyes; hidden from VoiceOver, which hears them above. -->
-  <div id="toast" class="toast" aria-hidden="true"></div>
-  <div id="alert-box" class="alert" aria-hidden="true"></div>
-  <noscript><p>Brooke's Jewel Box needs JavaScript turned on.</p></noscript>
 </body>
 </html>
