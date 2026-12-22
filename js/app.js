@@ -134,11 +134,14 @@ function say(msg, delay = 0) {
     live.textContent = msg;
     toast.textContent = msg;
     toast.classList.add('show');
-    // Only the on-screen copy goes away on a timer. The spoken text stays until the next
-    // message or page change: text vanishing while VoiceOver sits on it strands VoiceOver.
+    // Both copies go after 7 s, as they did up to 12-14. Spoken text left in place sat at
+    // the top of every page as an old sentence VoiceOver read again (first item, swiping
+    // back past the section links). The live region is at the top, so if VoiceOver is on
+    // it when it empties, VoiceOver lands at the top of the page, never past the end.
     sayT.hide = setTimeout(() => {
       toast.classList.remove('show');
       toast.textContent = '';
+      live.textContent = '';
     }, 7000);
   }, 80 + delay);
 }
@@ -150,7 +153,7 @@ function alertMsg(msg) {
   $('#alert').textContent = '';
   $('#alert-box').textContent = '';
   alertT.show = setTimeout(() => { $('#alert').textContent = msg; $('#alert-box').textContent = msg; }, 60);
-  alertT.hide = setTimeout(() => { $('#alert-box').textContent = ''; }, 9000);
+  alertT.hide = setTimeout(() => { $('#alert').textContent = ''; $('#alert-box').textContent = ''; }, 9000);
 }
 const clearAlert = () => {
   clearTimeout(alertT.show);
@@ -445,8 +448,8 @@ function render({ nav: navigated = false, focus = null } = {}) {
   if (!S.me) return;
   renderNav();
   const path = currentPath();
-  // The control to land on after the redraw. On iPhone, swiping with VoiceOver doesn't
-  // move focus, so this is often unknown: then she lands on the heading (below).
+  // The control to land on after the redraw, when it's known (an action names it, or it
+  // has focus). When it isn't, focus is left alone (below).
   const keep = navigated ? null : (focus || document.activeElement?.closest?.('[data-key]')?.dataset.key);
   const html = view(path);
   main.innerHTML = html;
@@ -458,11 +461,11 @@ function render({ nav: navigated = false, focus = null } = {}) {
     const el = key && main.querySelector(`[data-key="${CSS.escape(key)}"]`);
     if (el) { el.focus(); el.scrollIntoView({ block: 'center' }); }
     else $('#page-title')?.focus();
-  } else {
-    // Everything she was on was just replaced. VoiceOver always gets somewhere real to
-    // stand, and the screen scrolls with it: left on a removed element, or on one off
-    // the screen, VoiceOver falls through to the edge of the page.
-    const el = keep && main.querySelector(`[data-key="${CSS.escape(keep)}"]`);
+  } else if (keep) {
+    // Back to the control she was on, scrolled into view if it's off the screen. When
+    // nothing is known, focus is left alone, as it was up to 12-14: falling back to the
+    // heading pulled VoiceOver to the top of the page in the middle of her reading.
+    const el = main.querySelector(`[data-key="${CSS.escape(keep)}"]`);
     if (el) el.focus();
     else $('#page-title')?.focus();
   }
@@ -1041,6 +1044,9 @@ let knownNew = new Set();
 function softRefresh() {
   clearTimeout(refreshTimer);
   refreshTimer = setTimeout(async () => {
+    // Her own tag ticks are still saving (each saved tick echoes back as a change): a reload
+    // now would drop the ticks still waiting from the app's copy. Try again once they're in.
+    if (tagWaiting > 0) { softRefresh(); return; }
     try {
       await refresh();
       if (isOwner()) {

@@ -392,6 +392,9 @@ fieldset {
 .alert {
   max-width: 38rem;
   margin: 0 auto;
+  /* Touches go through to the page under it: it's hidden from VoiceOver, so touching
+     it would otherwise read nothing. */
+  pointer-events: none;
 }
 
 .alert:not(:empty) {
