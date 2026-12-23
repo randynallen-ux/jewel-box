@@ -40,12 +40,7 @@ html {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
-  /* No page scroll bar. On iPhone the scroll bar is something VoiceOver can land on
-     past the end of a long page, and from there it couldn't get back into the page.
-     The page still scrolls exactly as before. (iOS reads this from html, not body.) */
-  scrollbar-width: none;
 }
-html::-webkit-scrollbar, body::-webkit-scrollbar { display: none; }
 
 @supports not (font: -apple-system-body) {
   html { font-size: 112.5%; }
