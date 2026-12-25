@@ -588,11 +588,14 @@ function collectionResults() {
 
 function viewCollection() {
   const owner = isOwner();
-  // Her pieces come first, straight after the heading; adding and searching follow.
+  // Adding and searching come straight after the heading, then her pieces. With 200+
+  // pieces, controls at the end meant VoiceOver's "last item", which on iPhone lands on
+  // the page's scroll bar, where VoiceOver gets stuck. The scroll bar stays shown:
+  // hiding it stopped Voice Control scrolling the page.
   return page(owner ? 'Collection' : `${ownerName()}'s collection`, `
-    <div id="results">${collectionResults()}</div>
     ${owner ? '<button type="button" class="btn primary" data-act="go" data-to="add-piece" data-key="add-piece">Add piece</button>' : ''}
-    ${searchBox('q', 'search', S.query, owner ? 'Search your collection' : `Search ${ownerName()}'s collection`)}`, { backBtn: false });
+    ${searchBox('q', 'search', S.query, owner ? 'Search your collection' : `Search ${ownerName()}'s collection`)}
+    <div id="results">${collectionResults()}</div>`, { backBtn: false });
 }
 
 function viewPiece(id) {
@@ -867,9 +870,10 @@ function tagPieceResults(tagId) {
 function viewTagPieces(id) {
   const t = IX.tagById.get(id);
   if (!t) return gone('That tag');
+  // Search before the long list, so she never needs the end of the page (see viewCollection).
   return page(`Pieces tagged ${t.name}`, `
-    <div id="pick-results">${tagPieceResults(id)}</div>
     ${searchBox('pq', 'pick', S.pickQuery, 'Search your collection')}
+    <div id="pick-results">${tagPieceResults(id)}</div>
     <button type="button" class="btn primary" data-act="back" data-key="done">Done</button>`);
 }
 
